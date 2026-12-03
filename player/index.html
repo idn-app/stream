@@ -94,4 +94,47 @@
           if(el&&el.paused){var pr=el.play();if(pr&&pr.catch)pr.catch(function(){});}},600);}
     }  }
 })();
+</script><script type="module">
+/* Pengawas buffer: hls.js bawaan cuma retry playlist 2x, jadi satu 502 dari worker = layar beku
+   sampai user refresh. Di sini: kalau currentTime diam >12 detik sementara tidak pause, minta
+   master baru ke worker (tanda tangan CloudFront segar) dengan menyetel ulang src; 3x diam = reload. */
+(function () {
+  if (window.__bufJaga) return;
+  window.__bufJaga = true;
+  var KEY = 'StopCopycat';
+  function masterUrl() {
+    try {
+      var h = (location.hash || '').slice(1);
+      if (!h || /[^0-9a-f]/i.test(h)) return '';
+      var b = h.match(/.{2}/g).map(function (x) { return parseInt(x, 16); });
+      var s = b.map(function (x, i) { return String.fromCharCode(x ^ KEY.charCodeAt(i % KEY.length)); }).join('');
+      var u = (s.split('#')[2] || '').trim();
+      return /^https?:\/\//i.test(u) ? u : '';
+    } catch (e) { return ''; }
+  }
+  function host() { return document.querySelector('#my-player hlsjs-video'); }
+  function vid() {
+    var el = document.getElementById('my-player');
+    var v = el && el.shadowRoot && el.shadowRoot.querySelector('video');
+    if (v) return v;
+    var w = host();
+    return w && w.shadowRoot && w.shadowRoot.querySelector('video');
+  }
+  var terakhir = -1, gerak = Date.now(), coba = 0;
+  setInterval(function () {
+    var v = vid();
+    if (!v || v.paused || v.ended) { gerak = Date.now(); terakhir = -1; coba = 0; return; }
+    if (Math.abs(v.currentTime - terakhir) > 0.25) { terakhir = v.currentTime; gerak = Date.now(); coba = 0; return; }
+    if (Date.now() - gerak < 12000) return;
+    gerak = Date.now();
+    coba++;
+    if (coba > 2) { location.reload(); return; }
+    var h = host(), m = masterUrl();
+    try {
+      if (h && m) { h.setAttribute('src', m); h.setAttribute('autoplay', ''); }
+      else if (v.currentSrc) { v.load(); }
+      else { location.reload(); }
+    } catch (e) { location.reload(); }
+  }, 2000);
+})();
 </script>
